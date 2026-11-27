@@ -29,10 +29,48 @@ jobs:
           assert data["apk"] == "herdr-android-release.apk"
           assert "v" + data["versionName"] == sys.argv[1]
           assert type(data["versionCode"]) is int and data["versionCode"] > 0
-          with (directory / data["apk"]).open("rb") as apk:
+          path = directory / data["apk"]
+          assert type(data["size"]) is int and 0 < data["size"] <= 256 * 1024 * 1024
+          assert path.stat().st_size == data["size"]
+          with path.open("rb") as apk:
               assert hashlib.file_digest(apk, "sha256").hexdigest() == data["sha256"]
           PY
-          gh release create "$tag" .release-upload/herdr-android-release.apk .release-upload/update.json --target main --title "Herdr Android $tag" --notes 'Android 安装包与更新清单。' --draft
-          gh release edit "$tag" --draft=false --latest
+          manifest="$PWD/.release-upload/update.json"
+          if ! draft="$(gh release view "$tag" --json isDraft --jq '.isDraft')"; then
+            gh release create "$tag" --target main --title "Herdr Android $tag" --notes 'Android 安装包与更新清单。' --draft
+            draft=true
+          fi
+          if [[ "$draft" == true ]]; then
+            gh release upload "$tag" .release-upload/herdr-android-release.apk "$manifest" --clobber
+            gh release edit "$tag" --draft=false --latest
+          else
+            gh release download "$tag" --pattern update.json --output "$RUNNER_TEMP/released-update.json"
+            cmp "$manifest" "$RUNNER_TEMP/released-update.json"
+          fi
           gh release view "$tag" --json isDraft,assets --jq '(.isDraft == false and ([.assets[].name] | sort) == ["herdr-android-release.apk","update.json"])' | grep -qx true
-          git push origin --delete "$GITHUB_REF_NAME"
+          feed=android/latest.json
+          version="$(jq -er '.versionCode' "$manifest")"
+          worktree="$RUNNER_TEMP/android-feed"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git worktree add --detach "$worktree"
+          for attempt in 1 2 3 4 5; do
+            git -C "$worktree" fetch origin refs/heads/main
+            git -C "$worktree" switch --detach FETCH_HEAD
+            if [[ -f "$worktree/$feed" ]]; then
+              current="$(jq -er '.versionCode' "$worktree/$feed")"
+              if (( current >= version )); then
+                if (( current == version )); then cmp "$manifest" "$worktree/$feed"; fi
+                break
+              fi
+            fi
+            install -D -m 0644 "$manifest" "$worktree/$feed"
+            git -C "$worktree" add "$feed"
+            git -C "$worktree" commit -m "Update Android feed to $tag"
+            if git -C "$worktree" push origin HEAD:refs/heads/main; then break; fi
+            if (( attempt == 5 )); then exit 1; fi
+            sleep 2
+          done
+          if [[ -n "$(git ls-remote origin "refs/heads/$GITHUB_REF_NAME")" ]]; then
+            git push origin --delete "$GITHUB_REF_NAME"
+          fi
