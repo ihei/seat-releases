@@ -1,0 +1,9 @@
+{
+  "version": "1.1.0",
+  "targets": {
+    "macos-aarch64": {
+      "url": "https://github.com/ihei/seat-releases/releases/download/personal-v1.1.0/Herdr-Personal-macos-aarch64.tar.gz",
+      "sha256": "210b876da5d7af54787da4fe805f803740d872ce7afe933c84d33302689e9255"
+    }
+  }
+}
