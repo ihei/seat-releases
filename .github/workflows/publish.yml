@@ -1,0 +1,38 @@
+name: Publish Android release
+on:
+  push:
+    branches: ['release-upload/v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME#release-upload/}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          python3 - "$tag" <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+
+          directory = Path(".release-upload")
+          data = json.loads((directory / "update.json").read_text())
+          assert data["apk"] == "herdr-android-release.apk"
+          assert "v" + data["versionName"] == sys.argv[1]
+          assert type(data["versionCode"]) is int and data["versionCode"] > 0
+          with (directory / data["apk"]).open("rb") as apk:
+              assert hashlib.file_digest(apk, "sha256").hexdigest() == data["sha256"]
+          PY
+          gh release create "$tag" .release-upload/herdr-android-release.apk .release-upload/update.json --target main --title "Herdr Android $tag" --notes 'Android 安装包与更新清单。' --draft
+          gh release edit "$tag" --draft=false --latest
+          gh release view "$tag" --json isDraft,assets --jq '(.isDraft == false and ([.assets[].name] | sort) == ["herdr-android-release.apk","update.json"])' | grep -qx true
+          git push origin --delete "$GITHUB_REF_NAME"
