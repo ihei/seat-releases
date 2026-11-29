@@ -17,7 +17,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME#release-upload/}"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]
+          prerelease=false
+          feed=android/latest.json
+          notes='Android 安装包与更新清单。'
+          if [[ -n "${BASH_REMATCH[1]}" ]]; then
+            prerelease=true
+            feed=android/latest-rc.json
+            notes='Android 测试通道安装包。0.1.7 及更早版本请先手动安装，再到「设置 → 应用更新」选择「测试」。'
+          fi
           python3 - "$tag" <<'PY'
           import hashlib
           import json
@@ -37,18 +45,25 @@ jobs:
           PY
           manifest="$PWD/.release-upload/update.json"
           if ! draft="$(gh release view "$tag" --json isDraft --jq '.isDraft')"; then
-            gh release create "$tag" --target main --title "Herdr Android $tag" --notes 'Android 安装包与更新清单。' --draft
+            gh release create "$tag" --target main --title "Herdr Android $tag" --notes "$notes" --draft --prerelease="$prerelease"
             draft=true
           fi
           if [[ "$draft" == true ]]; then
             gh release upload "$tag" .release-upload/herdr-android-release.apk "$manifest" --clobber
-            gh release edit "$tag" --draft=false --latest
+            if [[ "$prerelease" == true ]]; then
+              gh release edit "$tag" --draft=false --prerelease --latest=false
+            else
+              gh release edit "$tag" --draft=false --latest
+            fi
           else
             gh release download "$tag" --pattern update.json --output "$RUNNER_TEMP/released-update.json"
             cmp "$manifest" "$RUNNER_TEMP/released-update.json"
           fi
-          gh release view "$tag" --json isDraft,assets --jq '(.isDraft == false and ([.assets[].name] | sort) == ["herdr-android-release.apk","update.json"])' | grep -qx true
-          feed=android/latest.json
+          gh release view "$tag" --json isDraft,isPrerelease,assets |
+            jq -e --argjson prerelease "$prerelease" '
+              .isDraft == false and .isPrerelease == $prerelease and
+              ([.assets[].name] | sort) == ["herdr-android-release.apk","update.json"]
+            ' >/dev/null
           version="$(jq -er '.versionCode' "$manifest")"
           worktree="$RUNNER_TEMP/android-feed"
           git config user.name 'github-actions[bot]'
