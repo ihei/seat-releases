@@ -1,7 +1,7 @@
 name: Publish Android release
 on:
   push:
-    branches: ['release-upload/v*']
+    branches: ['release-upload/v*', 'release-upload/loom-android-v*']
 
 permissions:
   contents: write
@@ -17,16 +17,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME#release-upload/}"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]
+          prefix=v
+          asset=herdr-android-release.apk
+          title='Herdr Android'
+          directory=android
+          if [[ "$tag" == loom-android-* ]]; then
+            prefix=loom-android-v
+            asset=loom-android-release.apk
+            title='Loom Android'
+            directory=android/loom
+          fi
+          [[ "$tag" =~ ^${prefix}[0-9]+\.[0-9]+\.[0-9]+(-rc[1-9][0-9]*)?$ ]]
           prerelease=false
-          feed=android/latest.json
+          feed="$directory/latest.json"
           notes='Android 安装包与更新清单。'
           if [[ -n "${BASH_REMATCH[1]}" ]]; then
             prerelease=true
-            feed=android/latest-rc.json
-            notes='Android 测试通道安装包。0.1.7 及更早版本请先手动安装，再到「设置 → 应用更新」选择「测试」。'
+            feed="$directory/latest-rc.json"
+            if [[ "$prefix" == loom-android-v ]]; then
+              notes='Loom Android 测试通道安装包。与 Herdr 迁移版并存，安装后从「设置 → 迁移到 Loom」导入。'
+            else
+              notes='Herdr Android 测试通道安装包。安装后可在「设置 → 迁移到 Loom」导出。'
+            fi
           fi
-          python3 - "$tag" <<'PY'
+          python3 - "$tag" "$prefix" "$asset" <<'PY'
           import hashlib
           import json
           from pathlib import Path
@@ -34,8 +48,9 @@ jobs:
 
           directory = Path(".release-upload")
           data = json.loads((directory / "update.json").read_text())
-          assert data["apk"] == "herdr-android-release.apk"
-          assert "v" + data["versionName"] == sys.argv[1]
+          tag, prefix, asset = sys.argv[1:]
+          assert data["apk"] == asset
+          assert prefix + data["versionName"] == tag
           assert type(data["versionCode"]) is int and data["versionCode"] > 0
           path = directory / data["apk"]
           assert type(data["size"]) is int and 0 < data["size"] <= 256 * 1024 * 1024
@@ -45,11 +60,11 @@ jobs:
           PY
           manifest="$PWD/.release-upload/update.json"
           if ! draft="$(gh release view "$tag" --json isDraft --jq '.isDraft')"; then
-            gh release create "$tag" --target main --title "Herdr Android $tag" --notes "$notes" --draft --prerelease="$prerelease"
+            gh release create "$tag" --target main --title "$title $tag" --notes "$notes" --draft --prerelease="$prerelease"
             draft=true
           fi
           if [[ "$draft" == true ]]; then
-            gh release upload "$tag" .release-upload/herdr-android-release.apk "$manifest" --clobber
+            gh release upload "$tag" ".release-upload/$asset" "$manifest" --clobber
             if [[ "$prerelease" == true ]]; then
               gh release edit "$tag" --draft=false --prerelease --latest=false
             else
@@ -60,9 +75,9 @@ jobs:
             cmp "$manifest" "$RUNNER_TEMP/released-update.json"
           fi
           gh release view "$tag" --json isDraft,isPrerelease,assets |
-            jq -e --argjson prerelease "$prerelease" '
+            jq -e --argjson prerelease "$prerelease" --arg asset "$asset" '
               .isDraft == false and .isPrerelease == $prerelease and
-              ([.assets[].name] | sort) == ["herdr-android-release.apk","update.json"]
+              ([.assets[].name] | sort) == ([$asset,"update.json"] | sort)
             ' >/dev/null
           version="$(jq -er '.versionCode' "$manifest")"
           worktree="$RUNNER_TEMP/android-feed"
