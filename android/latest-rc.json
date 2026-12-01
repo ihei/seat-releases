@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "0.1.8-rc10",
-  "sha256": "c7eb807252e9cab2174480bd22fde5c1cc8eb8613ee783e6c7242965ce628e50",
+  "versionCode": 21,
+  "versionName": "0.1.8-rc11",
+  "sha256": "1fb1bf1b998cc28da3f62e38b18a9e58885b07d0f35c2f07cfa0796507d9e833",
   "apk": "herdr-android-release.apk",
-  "size": 10425394
+  "size": 10441798
 }
