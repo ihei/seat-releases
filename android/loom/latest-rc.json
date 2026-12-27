@@ -1,7 +1,7 @@
 {
-  "versionCode": 30,
-  "versionName": "0.1.8-rc20",
-  "sha256": "e8c0e64c77c7548a308217790fedf91d79f416a2c0d880d0a493181d3e60568c",
+  "versionCode": 31,
+  "versionName": "0.1.8-rc21",
+  "sha256": "59007f79e7444bb17ddfac64901e84ddce6c6f48d3fabb099f071f59b52901d9",
   "apk": "loom-android-release.apk",
-  "size": 10625282
+  "size": 10812762
 }
